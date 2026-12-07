@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Plank Coach | リアルタイム姿勢評価MVP</title><meta name="theme-color" content="#0d1821">
+<link rel="stylesheet" href="./style.css"></head>
+<body>
+<main class="page">
+<header><div class="eyebrow">ON-DEVICE / REAL-TIME</div><h1>Plank<span>Coach</span></h1><p>横からプランクを撮影し、腰の落ち込みが続いたら音で知らせます。</p></header>
+<section class="camera card" aria-label="カメラ映像">
+ <div class="camera-top"><span class="live"><i></i> <span id="camera-state">待機中</span></span><span id="engine">MediaPipe Pose Landmarker · Lite</span></div>
+ <div class="viewport"><video id="video" playsinline autoplay muted></video><canvas id="overlay"></canvas><div id="empty"><div class="placeholder-icon">▣</div>カメラを起動すると、ここに映像を表示します<br><small>横から全身が映るようにスマホを固定してください</small></div></div>
+ <div class="status-bar"><span class="status-dot" id="status-dot"></span><strong id="status">計測前</strong><span id="fps-text">0.0 fps</span></div>
+</section>
+<section class="readings">
+ <div class="metric card"><div class="metric-label">腰の上下ずれ率</div><div class="metric-value" id="offset">--<span>%</span></div><div class="small">＋が腰の落ち込み / −が腰の上がり</div></div>
+ <div class="metric card"><div class="metric-label">解析回数</div><div class="metric-value" id="frames">0</div><div class="small">実際に姿勢推定したフレーム</div></div>
+</section>
+<div class="actions"><button id="start" class="primary">カメラを開始</button><button id="stop" class="secondary" disabled>停止</button><button id="test-sound" class="secondary">警告音テスト</button></div>
+<section class="settings card"><h2>計測設定</h2>
+ <div class="setting"><label for="rate">解析頻度 <strong id="rate-value">10 fps</strong></label><input id="rate" type="range" min="5" max="15" step="5" value="10"></div>
+ <div class="setting"><label for="threshold">腰の落ち込み閾値 <strong id="threshold-value">5.0%</strong></label><input id="threshold" type="range" min="2" max="12" step="0.5" value="5"></div>
+ <div class="setting"><label for="hold">警告までの継続時間 <strong id="hold-value">0.4秒</strong></label><input id="hold" type="range" min="0.2" max="1.5" step="0.1" value="0.4"></div>
+ <p class="hint">腰のずれ率は撮影角度・体格・カメラ位置の影響を受けます。初期値は検証用で医学的基準ではありません。</p>
+</section>
+<section class="privacy card"><h2>カメラとデータの扱い</h2><p>カメラ映像と推定した姿勢座標は、この端末のブラウザ内で処理します。動画の録画・サーバー送信・保存機能はありません。初回はMediaPipeのモデルとプログラムをCDNから取得するためインターネット接続が必要です。</p><p>このMVPは研究用試作です。姿勢異常を確実に検出するものではなく、怪我の予防や医療判断には使えません。</p></section>
+<footer>Plank Coach · Research MVP</footer>
+</main><script type="module" src="./app.js"></script></body></html>
