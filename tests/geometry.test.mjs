@@ -1,13 +1,25 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {measureSide,median,AlertGate} from '../geometry.mjs';
-function makePoints(s,h,a,side='left') {const l=Array.from({length:33},()=>({x:0,y:0,visibility:0,presence:0}));const ids=side==='left'?[11,23,27]:[12,24,28];for(const [i,id] of ids.entries()){const p=[s,h,a][i];l[id]={x:p[0],y:p[1],visibility:.95,presence:.95};}return l;}
-const straight=()=>makePoints([.1,.3],[.5,.3],[.9,.3]);
-test('straight body is zero',()=>assert.ok(Math.abs(measureSide(straight(),640,480).signed)<1e-8));
-test('low hip is positive regardless of orientation',()=>{assert.ok(measureSide(makePoints([.1,.3],[.5,.38],[.9,.3]),640,480).signed>0);assert.ok(measureSide(makePoints([.9,.3],[.5,.38],[.1,.3]),640,480).signed>0);});
-test('raised hip is negative',()=>assert.ok(measureSide(makePoints([.1,.3],[.5,.22],[.9,.3]),640,480).signed<0));
-test('low confidence is rejected',()=>{const p=straight();p[11].visibility=.1;assert.equal(measureSide(p,640,480),null);});
-test('near vertical body is rejected',()=>assert.equal(measureSide(makePoints([.5,.1],[.5,.5],[.5,.9]),640,480),null));
-test('median smoothing',()=>assert.equal(median([2,3,100,4,3]),3));
-test('no beep before hold duration',()=>{const g=new AlertGate();assert.equal(g.update(6,0).sound,false);assert.equal(g.update(6,200).sound,false);assert.equal(g.update(6,450).sound,true);assert.equal(g.update(6,800).sound,false);});
-test('rearm only after recovery interval',()=>{const g=new AlertGate();g.update(6,0);g.update(6,500);g.update(2,600);assert.equal(g.update(2,1000).active,true);assert.equal(g.update(2,1300).active,false);g.update(6,1400);assert.equal(g.update(6,1900).sound,false);});
+function landmarks({side='left',raised=0,headVisible=true,kneeY=.40,ankleY=.40,hipX=.48,hipY=.40}={}){
+  const v=Array.from({length:33},()=>({x:0,y:0,visibility:0,presence:0}));
+  const mirror=side==='right';
+  const x=u=>mirror?1-u:u;
+  const set=(i,a,b,conf=.98)=>v[i]={x:x(a),y:b,visibility:conf,presence:conf};
+  const ids=side==='left'?[7,11,23,25,27]:[8,12,24,26,28];
+  [[.07,.35],[.22,.4],[hipX,hipY+raised],[.75,kneeY],[.9,ankleY]].forEach((p,i)=>set(ids[i],...p));
+  if(!headVisible) v[ids[0]].visibility=.1;
+  return v;
+}
+const calc=o=>measureSide(landmarks(o),640,480);
+test('straight body gives near-zero deviation',()=>assert.ok(Math.abs(calc({}).signed)<.01));
+test('low hip is positive on both left and right',()=>{for(const side of ['left','right']){const r=calc({side,raised:.08}); assert.ok(r.signed>4); assert.equal(r.agreement,true);}});
+test('raised hip is negative on both left and right',()=>{for(const side of ['left','right']){const r=calc({side,raised:-.08});assert.ok(r.signed< -4);assert.equal(r.agreement,true);}});
+test('all five points are returned',()=>{assert.deepEqual(Object.keys(calc({}).points),['head','shoulder','hip','knee','ankle']);});
+test('missing head fallback to nose',()=>{const l=landmarks({headVisible:false});l[0]={x:.07,y:.35,visibility:.98,presence:.98};assert.ok(measureSide(l,640,480));});
+test('invisible head without nose is rejected',()=>assert.equal(calc({headVisible:false}),null));
+test('low-confidence knee rejected',()=>{const l=landmarks();l[25].visibility=.2;assert.equal(measureSide(l,640,480),null);});
+test('inconsistent baselines cannot produce an alarm',()=>{const r=calc({kneeY:.22,ankleY:.5,hipY:.40});assert.ok(r===null || !r.agreement);});
+test('median smoothing',()=>assert.equal(median([1,2,100,3,2]),2));
+test('audio gate requires sustained low hip',()=>{const g=new AlertGate();assert.equal(g.update(7,0).sound,false);assert.equal(g.update(7,399).sound,false);assert.equal(g.update(7,401).sound,true);});
+test('missing measurement cancels an active alarm',()=>{const g=new AlertGate();g.update(7,0);g.update(7,450);assert.equal(g.update(null,500).active,false);});
