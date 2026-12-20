@@ -1,7 +1,7 @@
 /** Four exercise-specific 2-D, camera-level heuristics. Not medically validated. */
 export const EXERCISES = Object.freeze({
   plank: {name:'プランク（従来版）',camera:'頭から足首まで真横から撮影'},
-  backarm: {name:'バックアームスイング',camera:'片手を床について、反対側の腕を上げる。上げた腕のみ耳の水平線と肘角度で評価'},
+  backarm: {name:'バックアームスイング',camera:'片手を床について、上げた腕の肘・手首と前腕全体を耳ラインで評価（支持腕は除外）'},
   bridge: {name:'バックブリッジ',camera:'真横から肩・腰・膝を映す。3点の一直線性を評価'},
   doubleKnee: {name:'ダブルニートゥーチェスト',camera:'真横から膝とかかとを映す。すね（膝→かかと）の水平性を評価'},
   thighCrunch: {name:'もも上げクランチ',camera:'真横から腰・膝・かかとを映す。太ももは垂直、すねは水平か評価'}
@@ -35,7 +35,7 @@ function candidates(lm,w,h,names){
 const result=(state,label,detail,metric,opts={})=>({state,label,detail,metric,unit:'°',...opts});
 const unknown=(message)=>result('unknown',message,'必要な関節をカメラに映してください',null);
 const chooseSide=(arr)=>arr.sort((a,b)=>b.quality-a.quality)[0];
-function backarm(lm,w,h){
+function backarm(lm,w,h,trackedSide=null){
  const sides=candidates(lm,w,h,['ear','shoulder','elbow','wrist']);
  if(!sides.length)return unknown('耳・肩・肘・手首が検出できません');
  // Support arm is normally below the shoulder and MUST NOT be scored.
@@ -44,29 +44,39 @@ function backarm(lm,w,h){
  // Thresholds are exploratory and require side-view recording validation.
  const ACTIVE_WRIST_MARGIN=.05*h;
  const ACTIVE_ELBOW_MARGIN=.04*h;
- const active=sides.filter(({p:{shoulder,elbow,wrist}})=>
-   wrist.y < shoulder.y-ACTIVE_WRIST_MARGIN ||
-   elbow.y < shoulder.y-ACTIVE_ELBOW_MARGIN);
+ // Once an arm is identified, keep checking that SAME arm even if it drops
+ // below shoulder level. Otherwise the very error to detect becomes 'waiting'.
+ const active=trackedSide && sides.some(s=>s.side===trackedSide)
+   ? sides.filter(s=>s.side===trackedSide)
+   : sides.filter(({p:{shoulder,elbow,wrist}})=>
+      wrist.y < shoulder.y-ACTIVE_WRIST_MARGIN ||
+      elbow.y < shoulder.y-ACTIVE_ELBOW_MARGIN);
  if(!active.length)return result('waiting','上げた腕を確認できません。反対側の腕を上げてください',
   '床についている支持腕は評価対象外です。腕の上げ始めや見切れは判定保留にします。',null,{unit:'%'});
  const outcomes=active.map(s=>{
   const {ear,shoulder,elbow,wrist}=s.p;
   const bend=jointAngle(shoulder,elbow,wrist);
   if(bend===null)return null;
-  const low=Math.max((elbow.y-ear.y)/h*100,(wrist.y-ear.y)/h*100);
-  return {...s,bend,low,tooLow:low>3,bent:bend<165};
+  // The entire elbow-to-wrist segment is above the horizontal ear line
+  // exactly when BOTH segment endpoints are above it (linear interpolation).
+  // The shoulder-to-elbow segment cannot be wholly above the ear, because
+  // the shoulder is anatomically below the ear in a normal pose.
+  const elbowLow=(elbow.y-ear.y)/h*100;
+  const wristLow=(wrist.y-ear.y)/h*100;
+  const low=Math.max(elbowLow,wristLow);
+  return {...s,bend,low,elbowLow,wristLow,tooLow:low>3,bent:bend<165};
  }).filter(Boolean);
  if(!outcomes.length)return unknown('上げた腕の肘角度を取得できません');
  // Evaluate ONLY raised arms. If both arms are lifted, both are evaluated.
  const bad=outcomes.some(o=>o.tooLow||o.bent);
  const worst=outcomes.sort((a,b)=>Number(b.tooLow||b.bent)-Number(a.tooLow||a.bent)||b.low-a.low)[0];
  const reasons=[];
- if(outcomes.some(o=>o.tooLow))reasons.push('上げた腕の肘または手首が耳より下');
+ if(outcomes.some(o=>o.tooLow))reasons.push('上げた腕の前腕（肘〜手首）が耳ラインより下');
  if(outcomes.some(o=>o.bent))reasons.push('上げた腕の肘が曲がっている');
- const label=bad?reasons.join('・'):'上げた腕の高さ・伸びは基準内です';
+ const label=bad?reasons.join('・'):'上げた腕の肘〜手首は耳ライン以上・肘の伸びも基準内';
  const detail=`評価 ${outcomes.map(o=>o.side==='left'?'左':'右').join('・')}腕（支持腕は除外） / 最大下がり ${Math.max(0,...outcomes.map(o=>o.low)).toFixed(1)}% / 最小肘角 ${Math.min(...outcomes.map(o=>o.bend)).toFixed(0)}°`;
  return result(bad?'warn':'ok',label,detail,Math.max(0,...outcomes.map(o=>o.low)),{unit:'%',side:worst.side,
-  guides:outcomes.map(o=>({kind:'ear',points:o.p,side:o.side})),components:outcomes});
+  guides:outcomes.map(o=>({kind:'ear',points:o.p,side:o.side,tooLow:o.tooLow,bent:o.bent})),components:outcomes});
 }
 function bridge(lm,w,h){
  const sides=candidates(lm,w,h,['shoulder','hip','knee']);
@@ -111,10 +121,10 @@ function thigh(lm,w,h){
   {side:worst.side,guides:vals.map(v=>({kind:'thigh',points:v.p}))});
 }
 /** Evaluates only geometry, not whether target movement/hold phase has been reached. */
-export function evaluateExercise(id,lm,w,h){
+export function evaluateExercise(id,lm,w,h,options={}){
  if(!EXERCISES[id]||id==='plank')return unknown('種目を選択してください');
  if(!Array.isArray(lm)||!(w>0)||!(h>0))return unknown('人物を検出できません');
- switch(id){case 'backarm':return backarm(lm,w,h);case 'bridge':return bridge(lm,w,h);
+ switch(id){case 'backarm':return backarm(lm,w,h,options.trackedSide??null);case 'bridge':return bridge(lm,w,h);
   case 'doubleKnee':return shins(lm,w,h);case 'thighCrunch':return thigh(lm,w,h);
   default:return unknown('未対応の種目です');}
 }

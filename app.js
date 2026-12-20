@@ -15,15 +15,15 @@ const video=$('video'),canvas=$('overlay'),ctx=canvas.getContext('2d');
 let stream=null,landmarker=null,raf=0,running=false,loading=false,lastAnalyze=0,lastVideoTime=-1,lastGood=0,numberFrames=0,frameCounter=0,fpsTime=0,lastInferenceTime=0;
 let values=[],currentSide=null,audio=null,drawPoints=null,armPoints=null;
 const gate=new AlertGate();
-let genericPose=null,latestGuides=null;
+let genericPose=null,latestGuides=null,trackedArmSide=null,trackedArmLastSeen=0;
 function status(message,kind=''){ $('status').textContent=message;$('status-dot').className='status-dot '+kind;$('camera-state').textContent=running?'カメラ稼働中':'待機中';document.querySelector('.live i').className=running?'on':''; }
 function config(){const trigger=Number($('threshold').value);return {trigger,release:Math.max(0,trigger-2),holdMs:Number($('hold').value)*1000,clearMs:600,cooldownMs:3000};}
 function stop({message='計測を停止しました'}={}){
  running=false;cancelAnimationFrame(raf);raf=0;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}video.srcObject=null;
  lastAnalyze=0;lastVideoTime=-1;lastGood=0;values=[];gate.reset();currentSide=null;drawPoints=null;
- ctx.clearRect(0,0,canvas.width,canvas.height);$('empty').hidden=false;$('start').disabled=false;$('stop').disabled=true;$('model').disabled=false;$('exercise').disabled=false;armPoints=null;genericPose=null;latestGuides=null;status(message);$('offset').innerHTML='--<span>%</span>';
+ ctx.clearRect(0,0,canvas.width,canvas.height);$('empty').hidden=false;$('start').disabled=false;$('stop').disabled=true;$('model').disabled=false;$('exercise').disabled=false;armPoints=null;genericPose=null;latestGuides=null;trackedArmSide=null;trackedArmLastSeen=0;status(message);$('offset').innerHTML='--<span>%</span>';
 }
-function resetTracking(){gate.reset();values=[];currentSide=null;drawPoints=null;armPoints=null;genericPose=null;latestGuides=null;$('offset').innerHTML='--<span>%</span>';}
+function resetTracking(){gate.reset();values=[];currentSide=null;drawPoints=null;armPoints=null;genericPose=null;latestGuides=null;trackedArmSide=null;trackedArmLastSeen=0;$('offset').innerHTML='--<span>%</span>';}
 function beep(){if(!audio)return;const now=audio.currentTime;const osc=audio.createOscillator(),gain=audio.createGain();osc.type='sine';osc.frequency.setValueAtTime(880,now);osc.frequency.setValueAtTime(660,now+.11);gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.20,now+.012);gain.gain.exponentialRampToValueAtTime(.0001,now+.27);osc.connect(gain).connect(audio.destination);osc.start(now);osc.stop(now+.28);}
 async function initAudio(){audio??=new (window.AudioContext||window.webkitAudioContext)();await audio.resume();}
 async function initLandmarker(){
@@ -49,6 +49,13 @@ function paint(){
     const p=guide.points;
     if(guide.kind==='ear'){
       ctx.strokeStyle='#ffd46a';ctx.beginPath();ctx.moveTo(0,p.ear.y);ctx.lineTo(w,p.ear.y);ctx.stroke();
+      // Render the chosen raised arm distinctly; the supporting arm stays teal.
+      ctx.setLineDash([]);ctx.lineWidth=Math.max(4,w/120);
+      ctx.strokeStyle='#8aa8cb';ctx.beginPath();ctx.moveTo(p.shoulder.x,p.shoulder.y);ctx.lineTo(p.elbow.x,p.elbow.y);ctx.stroke();
+      ctx.strokeStyle=guide.tooLow?'#ff6475':'#46e7b4';
+      ctx.beginPath();ctx.moveTo(p.elbow.x,p.elbow.y);ctx.lineTo(p.wrist.x,p.wrist.y);ctx.stroke();
+      for(const q of [p.elbow,p.wrist]){ctx.beginPath();ctx.fillStyle=q.y>p.ear.y+h*.03?'#ff6475':'#46e7b4';ctx.arc(q.x,q.y,Math.max(5,w/90),0,Math.PI*2);ctx.fill();}
+      ctx.lineWidth=Math.max(2,w/220);ctx.setLineDash([12,9]);
     }else if(guide.kind==='bridge'){
       ctx.strokeStyle='#ffd46a';ctx.beginPath();ctx.moveTo(p.shoulder.x,p.shoulder.y);ctx.lineTo(p.knee.x,p.knee.y);ctx.stroke();
     }else if(guide.kind==='shin'||guide.kind==='thigh'){
@@ -82,7 +89,22 @@ function loop(now){if(!running)return;
   numberFrames++;$('frames').textContent=String(numberFrames);
   if(now-fpsTime>=1500){$('fps-text').textContent=(1000*frameCounter/(now-fpsTime)).toFixed(1)+' fps';fpsTime=now;frameCounter=0;}frameCounter++;
   if($('exercise').value!=='plank'){
-    const measured=evaluateExercise($('exercise').value,landmarks,video.videoWidth,video.videoHeight);
+    const exerciseId=$('exercise').value;
+    const measured=evaluateExercise(exerciseId,landmarks,video.videoWidth,video.videoHeight,
+      {trackedSide:exerciseId==='backarm'?trackedArmSide:null});
+    if(exerciseId==='backarm'){
+      if(measured.components?.length){
+        // Single arm in a supported-arm exercise; if both seem raised, do not
+        // arbitrarily lock one. Tracking is reset after prolonged occlusion.
+        if(measured.components.length===1){
+          const side=measured.components[0].side;
+          if(trackedArmSide!==side)gate.reset();
+          trackedArmSide=side;trackedArmLastSeen=now;
+        } else {trackedArmSide=null;gate.reset();}
+      }else if(trackedArmSide && now-trackedArmLastSeen>1200){
+        trackedArmSide=null;gate.reset();
+      }
+    }
     genericPose=landmarks||null;drawPoints=null;latestGuides=measured.guides||null;
     $('metric-name').textContent=$('exercise').value==='backarm'?'耳より下がった最大量':'基準からの角度／関節角度';
     $('metric-hint').textContent=measured.detail||'研究用の仮基準。医学的な適切性を保証しません';
@@ -139,7 +161,7 @@ function setExerciseUI(){
  $('threshold-label').textContent=plank?'腰の落ち込み閾値':'種目別の判定閾値（試験値）';
  $('exercise-guide').textContent=EXERCISES[id].camera+'。水平・垂直の評価時はカメラを傾けないでください。';
  $('exercise-notes').textContent=plank?'5点の位置関係から腰の上下を推定します。':
-   '仮基準：バックアームスイングは上げた腕のみ耳より3%以内かつ肘165°以上で判定し、床についた支持腕は除外します。ブリッジ165°以上／水平・垂直±12°。撮影角度の補正・厳密な動作フェーズ判定は未対応です。';
+   '仮基準：バックアームスイングは支持腕を除外し、上げた腕の肘〜手首の線分全体を耳ライン（許容3%）以上、肘角165°以上で判定します。肩は解剖学的に耳より下のため対象外。ブリッジ165°以上／水平・垂直±12°。撮影角度の補正・厳密な動作フェーズ判定は未対応です。';
  resetTracking();$('offset').innerHTML='--<span>'+ (plank?'%':id==='backarm'?'%':'°')+'</span>';status('種目を変更しました。「カメラを開始」で計測します');
 }
 $('exercise').addEventListener('change',setExerciseUI);

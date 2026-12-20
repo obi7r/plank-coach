@@ -62,3 +62,22 @@ test('backarm: elbow bent in raised arm warns despite good support arm',()=>{
  const r=run('backarm',supportedArm(backarm({wristX:.55,wristY:.13})));
  assert.equal(r.state,'warn');
 });
+
+test('backarm: keep tracking the raised arm after it drops below shoulder',()=>{
+ const a=supportedArm(backarm({elbowY:.47,wristY:.51}));
+ assert.equal(run('backarm',a).state,'waiting'); // No active arm inferred from one frame.
+ const r=evaluateExercise('backarm',a,640,480,{trackedSide:'left'});
+ assert.equal(r.state,'warn');
+ assert.equal(r.components.length,1);
+ assert.equal(r.components[0].side,'left');
+});
+test('backarm: tracked left arm ignores right supporting arm',()=>{
+ const r=evaluateExercise('backarm',supportedArm(backarm()),640,480,{trackedSide:'left'});
+ assert.equal(r.state,'ok');
+ assert.equal(r.components.length,1);
+});
+test('backarm: elbow and wrist must both clear ear line',()=>{
+ const a=backarm({elbowY:.24,wristY:.08});
+ const r=run('backarm',a);
+ assert.equal(r.state,'warn');
+});
