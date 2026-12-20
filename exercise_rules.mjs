@@ -1,7 +1,7 @@
 /** Four exercise-specific 2-D, camera-level heuristics. Not medically validated. */
 export const EXERCISES = Object.freeze({
   plank: {name:'プランク（従来版）',camera:'頭から足首まで真横から撮影'},
-  backarm: {name:'バックアームスイング',camera:'真横から耳・肩・肘・手首を映す。耳を通る水平線と肘・手首を比較'},
+  backarm: {name:'バックアームスイング',camera:'片手を床について、反対側の腕を上げる。上げた腕のみ耳の水平線と肘角度で評価'},
   bridge: {name:'バックブリッジ',camera:'真横から肩・腰・膝を映す。3点の一直線性を評価'},
   doubleKnee: {name:'ダブルニートゥーチェスト',camera:'真横から膝とかかとを映す。すね（膝→かかと）の水平性を評価'},
   thighCrunch: {name:'もも上げクランチ',camera:'真横から腰・膝・かかとを映す。太ももは垂直、すねは水平か評価'}
@@ -38,22 +38,33 @@ const chooseSide=(arr)=>arr.sort((a,b)=>b.quality-a.quality)[0];
 function backarm(lm,w,h){
  const sides=candidates(lm,w,h,['ear','shoulder','elbow','wrist']);
  if(!sides.length)return unknown('耳・肩・肘・手首が検出できません');
- const outcomes=sides.map(s=>{
+ // Support arm is normally below the shoulder and MUST NOT be scored.
+ // A raised arm should have its wrist clearly above its own shoulder.
+ // The elbow can also be above the shoulder when the wrist is mispositioned.
+ // Thresholds are exploratory and require side-view recording validation.
+ const ACTIVE_WRIST_MARGIN=.05*h;
+ const ACTIVE_ELBOW_MARGIN=.04*h;
+ const active=sides.filter(({p:{shoulder,elbow,wrist}})=>
+   wrist.y < shoulder.y-ACTIVE_WRIST_MARGIN ||
+   elbow.y < shoulder.y-ACTIVE_ELBOW_MARGIN);
+ if(!active.length)return result('waiting','上げた腕を確認できません。反対側の腕を上げてください',
+  '床についている支持腕は評価対象外です。腕の上げ始めや見切れは判定保留にします。',null,{unit:'%'});
+ const outcomes=active.map(s=>{
   const {ear,shoulder,elbow,wrist}=s.p;
   const bend=jointAngle(shoulder,elbow,wrist);
   if(bend===null)return null;
   const low=Math.max((elbow.y-ear.y)/h*100,(wrist.y-ear.y)/h*100);
   return {...s,bend,low,tooLow:low>3,bent:bend<165};
  }).filter(Boolean);
- if(!outcomes.length)return unknown('肘の角度を取得できません');
- // If either clearly visible arm fails, the overall verdict fails.
+ if(!outcomes.length)return unknown('上げた腕の肘角度を取得できません');
+ // Evaluate ONLY raised arms. If both arms are lifted, both are evaluated.
  const bad=outcomes.some(o=>o.tooLow||o.bent);
  const worst=outcomes.sort((a,b)=>Number(b.tooLow||b.bent)-Number(a.tooLow||a.bent)||b.low-a.low)[0];
  const reasons=[];
- if(outcomes.some(o=>o.tooLow))reasons.push('肘または手首が耳より下');
- if(outcomes.some(o=>o.bent))reasons.push('肘が曲がっている');
- const label=bad?reasons.join('・'):'腕の高さ・伸びは基準内です';
- const detail=`検出 ${outcomes.length}腕 / 最大下がり ${Math.max(0,...outcomes.map(o=>o.low)).toFixed(1)}% / 最小肘角 ${Math.min(...outcomes.map(o=>o.bend)).toFixed(0)}°`;
+ if(outcomes.some(o=>o.tooLow))reasons.push('上げた腕の肘または手首が耳より下');
+ if(outcomes.some(o=>o.bent))reasons.push('上げた腕の肘が曲がっている');
+ const label=bad?reasons.join('・'):'上げた腕の高さ・伸びは基準内です';
+ const detail=`評価 ${outcomes.map(o=>o.side==='left'?'左':'右').join('・')}腕（支持腕は除外） / 最大下がり ${Math.max(0,...outcomes.map(o=>o.low)).toFixed(1)}% / 最小肘角 ${Math.min(...outcomes.map(o=>o.bend)).toFixed(0)}°`;
  return result(bad?'warn':'ok',label,detail,Math.max(0,...outcomes.map(o=>o.low)),{unit:'%',side:worst.side,
   guides:outcomes.map(o=>({kind:'ear',points:o.p,side:o.side})),components:outcomes});
 }

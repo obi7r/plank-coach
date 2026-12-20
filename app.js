@@ -139,7 +139,7 @@ function setExerciseUI(){
  $('threshold-label').textContent=plank?'腰の落ち込み閾値':'種目別の判定閾値（試験値）';
  $('exercise-guide').textContent=EXERCISES[id].camera+'。水平・垂直の評価時はカメラを傾けないでください。';
  $('exercise-notes').textContent=plank?'5点の位置関係から腰の上下を推定します。':
-   '仮基準：腕は耳より3%以内かつ肘165°以上／ブリッジ165°以上／床との水平・垂直は±12°。撮影角度の補正・動作フェーズ判定は未対応です。';
+   '仮基準：バックアームスイングは上げた腕のみ耳より3%以内かつ肘165°以上で判定し、床についた支持腕は除外します。ブリッジ165°以上／水平・垂直±12°。撮影角度の補正・厳密な動作フェーズ判定は未対応です。';
  resetTracking();$('offset').innerHTML='--<span>'+ (plank?'%':id==='backarm'?'%':'°')+'</span>';status('種目を変更しました。「カメラを開始」で計測します');
 }
 $('exercise').addEventListener('change',setExerciseUI);

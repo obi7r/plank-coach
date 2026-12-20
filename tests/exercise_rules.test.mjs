@@ -37,3 +37,28 @@ test('both visible shins should pass to be OK',()=>{
  put(a,24,.7,.7);put(a,26,.7,.35);put(a,30,.9,.50);
  assert.equal(run('doubleKnee',a).state,'warn');
 });
+function supportedArm(a,{side='right',earY=.21,shoulderY=.36,elbowY=.54,wristY=.69}={}){
+ const ids=side==='right'?[8,12,14,16]:[7,11,13,15];
+ [[.62,earY],[.65,shoulderY],[.65,elbowY],[.65,wristY]].forEach(([x,y],i)=>put(a,ids[i],x,y));
+ return a;
+}
+test('backarm: raised left is OK even if right support arm is below ear',()=>{
+ const r=run('backarm',supportedArm(backarm()));
+ assert.equal(r.state,'ok');assert.equal(r.components.length,1);assert.equal(r.components[0].side,'left');
+});
+test('backarm: lifted right is OK even if left support arm is below ear',()=>{
+ const a=make();put(a,8,.46,.20);put(a,12,.5,.36);put(a,14,.38,.15);put(a,16,.34,.08);
+ supportedArm(a,{side:'left'});
+ const r=run('backarm',a);assert.equal(r.state,'ok');assert.equal(r.components[0].side,'right');
+});
+test('backarm: only support arm in view returns waiting instead of warning',()=>{
+ const a=supportedArm(make());assert.equal(run('backarm',a).state,'waiting');
+});
+test('backarm: raised arm dropping below ear still warns; supporting arm is excluded',()=>{
+ const r=run('backarm',supportedArm(backarm({elbowY:.29,wristY:.08})));
+ assert.equal(r.state,'warn');assert.equal(r.components.length,1);
+});
+test('backarm: elbow bent in raised arm warns despite good support arm',()=>{
+ const r=run('backarm',supportedArm(backarm({wristX:.55,wristY:.13})));
+ assert.equal(r.state,'warn');
+});
