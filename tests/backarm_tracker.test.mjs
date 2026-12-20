@@ -8,6 +8,7 @@ function frame({side='left',wrist=[.04,.40],elbow=[.17,.40],support=true}={}){
  const a=blank(),left=side==='left',ids=left?[11,13,15,23,25]:[12,14,16,24,26];
  const mirror=x=>left?x:1-x;
  [[.35,.4],elbow,wrist,[.66,.4],[.72,.70]].forEach(([x,y],i)=>put(a,ids[i],mirror(x),y));
+ put(a,left?7:8,mirror(.20),.40);
  if(support){const other=left?[12,16]:[11,15];put(a,other[0],mirror(.39),.42);put(a,other[1],mirror(.39),.72);}
  return a;
 }
@@ -50,4 +51,17 @@ test('tracker requires support-arm evidence before initial lock',()=>{
 test('foot-side normalization stays signed and not tied to absolute y',()=>{
  const a=frame();const m=backArmMath.measureTracked(a,'left',640,480);
  assert.equal(m.state,'ok');assert.ok(m.metric<=5);
+});
+
+test('head-to-hip baseline changes the result when the head is tilted',()=>{
+ const a=frame();
+ const normal=backArmMath.measureTracked(a,'left',640,480);
+ put(a,7,.20,.20);
+ const tilted=backArmMath.measureTracked(a,'left',640,480);
+ assert.ok(normal&&tilted&&Number.isFinite(tilted.metric));
+ assert.notEqual(normal.metric,tilted.metric);
+});
+test('head cannot be measured: unknown rather than false normal',()=>{
+ const a=frame();a[7].visibility=0;
+ assert.equal(backArmMath.measureTracked(a,'left',640,480).state,'unknown');
 });

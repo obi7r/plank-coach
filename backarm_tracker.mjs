@@ -48,17 +48,25 @@ function startCandidate(lm,side,w,h){
   if(Math.abs(floorSide)/(torso*torso)<.09)return null;
   return {side,p,support,reach,bend};
 }
+/** Head-to-hip reference line. Same-side ear is a head proxy, with nose fallback.
+ * The measured value is signed, floor-side offset / head-to-hip length.
+ * A two-dimensional side view is required; it is not an actual floor detector.
+ */
 function measureTracked(lm,side,w,h,tolerance=.05){
   const p=sidePoints(lm,side,w,h);
   if(!p)return {state:'unknown',label:'評価中の腕・体幹を検出できません',metric:null};
-  const torso=sub(p.hip,p.shoulder),torsoLength=len(torso);
-  if(torsoLength<.08*w)return {state:'unknown',label:'体幹の向きを推定できません',metric:null};
-  // The knee points toward the floor in the usual side-on all-fours position.
-  const kneeCross=cross(torso,sub(p.knee,p.shoulder));
-  if(Math.abs(kneeCross)<torsoLength*torsoLength*.09)
+  const ear=lm?.[SIDE[side].ear];
+  const headLM=valid(ear)?ear:(valid(lm?.[0])?lm[0]:null);
+  if(!headLM)return {state:'unknown',label:'頭の位置が検出できません（耳または鼻を映してください）',metric:null};
+  p.head=point(headLM,w,h);
+  const axis=sub(p.hip,p.head),axisLength=len(axis);
+  if(axisLength<.12*w)return {state:'unknown',label:'頭→腰の基準線を推定できません',metric:null};
+  // Same-side knee determines which side of the reference line faces the floor.
+  const kneeCross=cross(axis,sub(p.knee,p.head));
+  if(Math.abs(kneeCross)<axisLength*axisLength*.05)
     return {state:'unknown',label:'床方向を判定できません。真横から撮影してください',metric:null};
   const floorSign=Math.sign(kneeCross);
-  const deviation=pt=>floorSign*cross(torso,sub(pt,p.shoulder))/(torsoLength*torsoLength);
+  const deviation=pt=>floorSign*cross(axis,sub(pt,p.head))/(axisLength*axisLength);
   const elbowDev=deviation(p.elbow),wristDev=deviation(p.wrist);
   const worst=Math.max(elbowDev,wristDev);
   const bend=angle(p.shoulder,p.elbow,p.wrist);
@@ -66,15 +74,16 @@ function measureTracked(lm,side,w,h,tolerance=.05){
   const downward=worst>tolerance;
   const bent=bend<165;
   const parts=[];
-  if(downward)parts.push('腕が体幹ラインより床側に下がっています');
+  if(downward)parts.push('腕が頭→腰ラインより床側に下がっています');
   if(bent)parts.push('肘を伸ばしてください');
   return {
-    state:parts.length?'warn':'ok',label:parts.length?parts.join('／'):'腕が体幹ライン上・肘も伸びています',
-    metric:worst*100,unit:'%',detail:`${labelSide(side)}腕追跡中 / 肘 ${bend.toFixed(1)}° / 最大床側ずれ ${(worst*100).toFixed(1)}%（肩→腰長で正規化）`,
+    state:parts.length?'warn':'ok',label:parts.length?parts.join('／'):'腕が頭→腰ライン上・肘も伸びています',
+    metric:worst*100,unit:'%',detail:`${labelSide(side)}腕追跡中 / 肘 ${bend.toFixed(1)}° / 最大床側ずれ ${(worst*100).toFixed(1)}%（頭→腰長で正規化）`,
     side,downward,bent,elbowDev,wristDev,bend,
     guides:[{kind:'torsoArm',points:p,side,downward,elbowLow:elbowDev>tolerance,wristLow:wristDev>tolerance}]
   };
 }
+
 export class BackArmTracker {
   constructor(opts={}){
     this.opts={lockFrames:3,releaseFrames:8,lostMs:1500,tolerance:.05,...opts};

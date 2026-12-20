@@ -5,6 +5,9 @@ export class ValidationSession {
  record(timeS,entry){
   if(!Number.isFinite(timeS)||timeS<0)return;
   const row={timeS:Number(timeS.toFixed(3)),state:entry.state,side:entry.side??'',phase:entry.phase??'',metric:Number.isFinite(entry.metric)?entry.metric:null,description:entry.label??'',unit:entry.unit??''};
+  const last=this.predictions.at(-1);
+  // Fast path for increasing timestamps during deterministic video scanning.
+  if(last && row.timeS>last.timeS+.025 && this.predictions.length<30000){this.predictions.push(row);return;}
   const idx=this.predictions.findIndex(p=>Math.abs(p.timeS-row.timeS)<.025);
   if(idx>=0)this.predictions[idx]=row;
   else if(this.predictions.length<30000)this.predictions.push(row);
