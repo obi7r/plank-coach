@@ -1,0 +1,39 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {EXERCISES,evaluateExercise,jointAngle,deviationFromHorizontal,deviationFromVertical} from '../exercise_rules.mjs';
+const make=()=>Array.from({length:33},()=>({x:0,y:0,visibility:0,presence:0}));
+const put=(a,id,x,y)=>a[id]={x,y,visibility:.99,presence:.99};
+const run=(id,a)=>evaluateExercise(id,a,640,480);
+test('existing plank plus four requested menus',()=>assert.deepEqual(Object.keys(EXERCISES),['plank','backarm','bridge','doubleKnee','thighCrunch']));
+test('not detected returns unknown',()=>assert.equal(run('doubleKnee',make()).state,'unknown'));
+test('geometry helpers normalize angles correctly',()=>{
+ assert.equal(jointAngle({x:0,y:0},{x:10,y:0},{x:20,y:0}),180);
+ assert.equal(deviationFromHorizontal({x:0,y:3},{x:10,y:3}),0);
+ assert.equal(deviationFromVertical({x:4,y:0},{x:4,y:10}),0);
+});
+function backarm({elbowY=.15,wristY=.08,elbowX=.38,wristX=.34}={}){
+ const a=make();put(a,7,.46,.20);put(a,11,.5,.36);put(a,13,elbowX,elbowY);put(a,15,wristX,wristY);return a;
+}
+test('backarm accepts a straight arm with elbow and wrist above ear',()=>assert.equal(run('backarm',backarm()).state,'ok'));
+test('backarm warns when elbow drops below ear',()=>assert.equal(run('backarm',backarm({elbowY:.40,wristY:.1})).state,'warn'));
+test('backarm warns when wrist drops below ear',()=>assert.equal(run('backarm',backarm({wristY:.40})).state,'warn'));
+test('backarm warns on bent elbow even with high wrist',()=>assert.equal(run('backarm',backarm({wristX:.55,wristY:.13})).state,'warn'));
+function bridge(hipY){const a=make();put(a,11,.20,.50);put(a,23,.45,hipY);put(a,25,.70,.50);return a;}
+test('bridge shoulder hip knee collinear',()=>assert.equal(run('bridge',bridge(.50)).state,'ok'));
+test('bridge noncollinear is flagged',()=>assert.equal(run('bridge',bridge(.34)).state,'warn'));
+function leg(hip,knee,heel){const a=make();put(a,23,...hip);put(a,25,...knee);put(a,29,...heel);return a;}
+test('double knee-to-chest checks knee to HEEL horizontal',()=>{
+ assert.equal(run('doubleKnee',leg([.3,.3],[.5,.4],[.7,.4])).state,'ok');
+ assert.equal(run('doubleKnee',leg([.3,.3],[.5,.4],[.7,.55])).state,'warn');
+});
+test('missing heel must not use ankle as substitute',()=>{const a=make();put(a,25,.5,.4);put(a,27,.7,.4);assert.equal(run('doubleKnee',a).state,'unknown');});
+test('thigh crunch: hip->knee vertical and knee->heel horizontal',()=>{
+ assert.equal(run('thighCrunch',leg([.3,.7],[.3,.35],[.53,.35])).state,'ok');
+ assert.equal(run('thighCrunch',leg([.3,.7],[.50,.35],[.73,.35])).state,'warn');
+ assert.equal(run('thighCrunch',leg([.3,.7],[.3,.35],[.53,.5])).state,'warn');
+});
+test('both visible shins should pass to be OK',()=>{
+ const a=leg([.3,.7],[.3,.35],[.53,.35]);
+ put(a,24,.7,.7);put(a,26,.7,.35);put(a,30,.9,.50);
+ assert.equal(run('doubleKnee',a).state,'warn');
+});

@@ -1,4 +1,5 @@
 import {measureSide,median,AlertGate} from './geometry.mjs';
+import {evaluateExercise,EXERCISES} from './exercise_rules.mjs';
 // MediaPipe is dynamically imported after the user clicks Start, so buttons remain responsive even when CDN loading fails.
 const SDK='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs';
 const WASM='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm';
@@ -12,16 +13,17 @@ let loadedModel=null;
 const $=id=>document.getElementById(id);
 const video=$('video'),canvas=$('overlay'),ctx=canvas.getContext('2d');
 let stream=null,landmarker=null,raf=0,running=false,loading=false,lastAnalyze=0,lastVideoTime=-1,lastGood=0,numberFrames=0,frameCounter=0,fpsTime=0,lastInferenceTime=0;
-let values=[],currentSide=null,audio=null,drawPoints=null;
+let values=[],currentSide=null,audio=null,drawPoints=null,armPoints=null;
 const gate=new AlertGate();
+let genericPose=null,latestGuides=null;
 function status(message,kind=''){ $('status').textContent=message;$('status-dot').className='status-dot '+kind;$('camera-state').textContent=running?'カメラ稼働中':'待機中';document.querySelector('.live i').className=running?'on':''; }
 function config(){const trigger=Number($('threshold').value);return {trigger,release:Math.max(0,trigger-2),holdMs:Number($('hold').value)*1000,clearMs:600,cooldownMs:3000};}
 function stop({message='計測を停止しました'}={}){
  running=false;cancelAnimationFrame(raf);raf=0;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}video.srcObject=null;
  lastAnalyze=0;lastVideoTime=-1;lastGood=0;values=[];gate.reset();currentSide=null;drawPoints=null;
- ctx.clearRect(0,0,canvas.width,canvas.height);$('empty').hidden=false;$('start').disabled=false;$('stop').disabled=true;$('model').disabled=false;status(message);$('offset').innerHTML='--<span>%</span>';
+ ctx.clearRect(0,0,canvas.width,canvas.height);$('empty').hidden=false;$('start').disabled=false;$('stop').disabled=true;$('model').disabled=false;$('exercise').disabled=false;armPoints=null;genericPose=null;latestGuides=null;status(message);$('offset').innerHTML='--<span>%</span>';
 }
-function resetTracking(){gate.reset();values=[];currentSide=null;drawPoints=null;$('offset').innerHTML='--<span>%</span>';}
+function resetTracking(){gate.reset();values=[];currentSide=null;drawPoints=null;armPoints=null;genericPose=null;latestGuides=null;$('offset').innerHTML='--<span>%</span>';}
 function beep(){if(!audio)return;const now=audio.currentTime;const osc=audio.createOscillator(),gain=audio.createGain();osc.type='sine';osc.frequency.setValueAtTime(880,now);osc.frequency.setValueAtTime(660,now+.11);gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.20,now+.012);gain.gain.exponentialRampToValueAtTime(.0001,now+.27);osc.connect(gain).connect(audio.destination);osc.start(now);osc.stop(now+.28);}
 async function initAudio(){audio??=new (window.AudioContext||window.webkitAudioContext)();await audio.resume();}
 async function initLandmarker(){
@@ -32,7 +34,35 @@ async function initLandmarker(){
 function paint(){
  const w=video.videoWidth,h=video.videoHeight;if(!w||!h)return;
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
- ctx.clearRect(0,0,w,h);if(!drawPoints)return;
+ ctx.clearRect(0,0,w,h); if($('exercise').value!=='plank'){
+  if(!genericPose)return;
+  const lm=genericPose;
+  const links=[[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,25],[25,27],[24,26],[26,28],[25,29],[26,30],[11,12],[23,24]];
+  ctx.lineWidth=Math.max(2,w/200);ctx.strokeStyle='#50e9bd';ctx.setLineDash([]);
+  for(const [i,j] of links){const p=lm[i],q=lm[j];if(!p||!q||(p.visibility??1)<.55||(q.visibility??1)<.55)continue;
+    ctx.beginPath();ctx.moveTo(p.x*w,p.y*h);ctx.lineTo(q.x*w,q.y*h);ctx.stroke();}
+  for(const i of [7,8,11,12,13,14,15,16,23,24,25,26,27,28,29,30]){const p=lm[i];if(!p||(p.visibility??1)<.55)continue;ctx.beginPath();ctx.fillStyle='#ffc174';ctx.arc(p.x*w,p.y*h,Math.max(3,w/160),0,2*Math.PI);ctx.fill();}
+  // Per-exercise reference guides: level camera required for horizontal/vertical rules.
+  if(latestGuides?.length){
+   ctx.save();ctx.lineWidth=Math.max(2,w/220);ctx.setLineDash([12,9]);
+   for(const guide of latestGuides){
+    const p=guide.points;
+    if(guide.kind==='ear'){
+      ctx.strokeStyle='#ffd46a';ctx.beginPath();ctx.moveTo(0,p.ear.y);ctx.lineTo(w,p.ear.y);ctx.stroke();
+    }else if(guide.kind==='bridge'){
+      ctx.strokeStyle='#ffd46a';ctx.beginPath();ctx.moveTo(p.shoulder.x,p.shoulder.y);ctx.lineTo(p.knee.x,p.knee.y);ctx.stroke();
+    }else if(guide.kind==='shin'||guide.kind==='thigh'){
+      ctx.strokeStyle='#ffd46a';ctx.beginPath();ctx.moveTo(0,p.knee.y);ctx.lineTo(w,p.knee.y);ctx.stroke();
+      if(guide.kind==='thigh'){
+        ctx.strokeStyle='#90b9ff';ctx.beginPath();ctx.moveTo(p.hip.x,0);ctx.lineTo(p.hip.x,h);ctx.stroke();
+      }
+    }
+   }
+   ctx.restore();
+  }
+  return;
+ }
+ if(!drawPoints)return;
  const {head,shoulder,hip,knee,ankle}=drawPoints;
  ctx.lineWidth=Math.max(2,w/200);ctx.setLineDash([10,8]);ctx.strokeStyle='#50e9bd';
  ctx.beginPath();ctx.moveTo(shoulder.x,shoulder.y);ctx.lineTo(knee.x,knee.y);ctx.moveTo(shoulder.x,shoulder.y);ctx.lineTo(ankle.x,ankle.y);ctx.stroke();
@@ -48,9 +78,26 @@ function loop(now){if(!running)return;
  if(now-lastAnalyze<interval || video.currentTime===lastVideoTime)return;
  lastAnalyze=now;lastVideoTime=video.currentTime;
  try{
-  const result=landmarker.detectForVideo(video,now);const item=measureSide(result.landmarks?.[0],video.videoWidth,video.videoHeight);
+  const result=landmarker.detectForVideo(video,now);const landmarks=result.landmarks?.[0];
   numberFrames++;$('frames').textContent=String(numberFrames);
   if(now-fpsTime>=1500){$('fps-text').textContent=(1000*frameCounter/(now-fpsTime)).toFixed(1)+' fps';fpsTime=now;frameCounter=0;}frameCounter++;
+  if($('exercise').value!=='plank'){
+    const measured=evaluateExercise($('exercise').value,landmarks,video.videoWidth,video.videoHeight);
+    genericPose=landmarks||null;drawPoints=null;latestGuides=measured.guides||null;
+    $('metric-name').textContent=$('exercise').value==='backarm'?'耳より下がった最大量':'基準からの角度／関節角度';
+    $('metric-hint').textContent=measured.detail||'研究用の仮基準。医学的な適切性を保証しません';
+    $('offset').innerHTML=Number.isFinite(measured.metric)?measured.metric.toFixed(1)+'<span>'+measured.unit+'</span>':'--<span>'+measured.unit+'</span>';
+    if(measured.state==='unknown'||measured.state==='waiting'){
+      gate.reset();values=[];status(measured.label,measured.state==='unknown'?'warn':'');paint();return;
+    }
+    lastGood=now;
+    const bad=measured.state==='warn';
+    const decision=gate.update(bad?1:0,now,{trigger:.5,release:.1,holdMs:Number($('hold').value)*1000,clearMs:600,cooldownMs:3000});
+    if(decision.sound)beep();
+    status((decision.active?'警告: ':'')+measured.label,bad?'warn':'on');
+    paint();return;
+  }
+  const item=measureSide(landmarks,video.videoWidth,video.videoHeight);
   if(!item){if(now-lastGood>500){resetTracking();status('5点が検出できません。頭から足首まで横から映してください','warn');}paint();return;}
   if(currentSide!==null&&currentSide!==item.side)resetTracking();currentSide=item.side;lastGood=now;drawPoints=item.points;
   if(!item.agreement){values=[];gate.reset();$('offset').innerHTML='--<span>%</span>';status('判定保留：2つの基準線で結果が一致しません','warn');paint();return;}
@@ -70,7 +117,7 @@ async function start(){if(loading||running)return;loading=true;$('start').disabl
   await initAudio();await initLandmarker();
   stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'environment',width:{ideal:640},height:{ideal:480},frameRate:{ideal:15,max:20}}});
   video.srcObject=stream;await video.play();stream.getVideoTracks()[0].addEventListener('ended',()=>{if(running)stop({message:'カメラが停止しました'});});
-  running=true;$('model').disabled=true;numberFrames=0;frameCounter=0;fpsTime=performance.now();lastAnalyze=0;lastVideoTime=-1;lastGood=performance.now();resetTracking();$('frames').textContent='0';$('empty').hidden=true;$('stop').disabled=false;$('start').disabled=true;status('計測中・全身を映してください','on');raf=requestAnimationFrame(loop);
+  running=true;$('model').disabled=true;$('exercise').disabled=true;numberFrames=0;frameCounter=0;fpsTime=performance.now();lastAnalyze=0;lastVideoTime=-1;lastGood=performance.now();resetTracking();$('frames').textContent='0';$('empty').hidden=true;$('stop').disabled=false;$('start').disabled=true;status('計測中・'+EXERCISES[$('exercise').value].camera,'on');raf=requestAnimationFrame(loop);
  }catch(err){console.error(err);stop({message:err.name==='NotAllowedError'?'カメラを許可してください':`開始できません: ${err.message}`});}finally{loading=false;}
 }
 $('model').addEventListener('change',()=>{
@@ -82,3 +129,17 @@ $('model').addEventListener('change',()=>{
 $('start').addEventListener('click',start);$('stop').addEventListener('click',()=>stop());$('test-sound').addEventListener('click',async()=>{try{await initAudio();beep();}catch{status('音声を再生できません','warn');}});
 for(const [id,label,formatter] of [['rate','rate-value',v=>`${v} fps`],['threshold','threshold-value',v=>`${Number(v).toFixed(1)}%`],['hold','hold-value',v=>`${Number(v).toFixed(1)}秒`]])$(id).addEventListener('input',()=>{ $(label).textContent=formatter($(id).value);gate.reset(); });
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&running)stop({message:'画面を離れたためカメラを停止しました'});});window.addEventListener('pagehide',()=>stop());
+
+function setExerciseUI(){
+ const id=$('exercise').value,plank=id==='plank';
+ $('metric-name').textContent=plank?'腰の上下ずれ率（5点推定）':id==='backarm'?'耳より下がった最大量':'関節角度・傾き';
+ $('metric-hint').textContent=plank?'＋が腰の落ち込み / −が腰の上がり':'仮基準による判定。カメラを水平に設置';
+ $('threshold').disabled=!plank;
+ $('threshold').value='5';$('threshold-value').textContent=plank?'5.0%':'種目別の固定仮基準';
+ $('threshold-label').textContent=plank?'腰の落ち込み閾値':'種目別の判定閾値（試験値）';
+ $('exercise-guide').textContent=EXERCISES[id].camera+'。水平・垂直の評価時はカメラを傾けないでください。';
+ $('exercise-notes').textContent=plank?'5点の位置関係から腰の上下を推定します。':
+   '仮基準：腕は耳より3%以内かつ肘165°以上／ブリッジ165°以上／床との水平・垂直は±12°。撮影角度の補正・動作フェーズ判定は未対応です。';
+ resetTracking();$('offset').innerHTML='--<span>'+ (plank?'%':id==='backarm'?'%':'°')+'</span>';status('種目を変更しました。「カメラを開始」で計測します');
+}
+$('exercise').addEventListener('change',setExerciseUI);
