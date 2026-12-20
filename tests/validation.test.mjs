@@ -17,3 +17,17 @@ test('unknown predictions are not treated as false negatives',()=>{
  const s=new ValidationSession();s.label(2,'warn');s.record(2,{state:'waiting'});
  assert.equal(s.stats().unscored,1);assert.equal(s.stats().matched,0);
 });
+test('seeking can inspect old predictions without clearing previous labels',()=>{
+ const s=new ValidationSession();s.record(1.00,{state:'ok',side:'left',phase:'前方伸展',label:'正常',metric:1.5,unit:'%'});
+ s.record(2.00,{state:'warn',side:'left',phase:'後方スイング',label:'腕が下がっています',metric:8,unit:'%'});
+ s.label(2.00,'warn');
+ assert.equal(s.nearestPrediction(1.05).state,'ok');
+ assert.equal(s.nearestPrediction(2.02).description,'腕が下がっています');
+ assert.equal(s.nearestLabel(2.01).label,'warn');
+ assert.equal(s.nearestPrediction(1.5),null);
+ assert.equal(s.predictions.length,2);
+});
+test('re-evaluating same timestamp updates that sample instead of duplicating it',()=>{
+ const s=new ValidationSession();s.record(1,{state:'ok'});s.record(1.008,{state:'warn'});
+ assert.equal(s.predictions.length,1);assert.equal(s.nearestPrediction(1).state,'warn');
+});

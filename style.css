@@ -3,3 +3,18 @@
 select{margin-top:12px;background:#203643;color:#eef7f8;border:1px solid #426273;padding:13px;border-radius:10px;width:100%;font:inherit;min-height:46px}select:disabled{opacity:.6}
 
 #file-controls input[type=file],#validation-controls input[type=file]{width:100%;max-width:100%;margin:10px 0 8px;color:#e0f3f6;font-size:14px}#file-controls,#validation-controls{margin-top:16px}#validation-controls h2{margin-bottom:12px}.actions.labels{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.actions.labels button{font-size:12px;word-break:keep-all}.check{display:flex;gap:10px;align-items:center;font-size:14px;color:#c1d6dc;padding:12px 0}.check input{width:20px;height:20px}video[controls]{z-index:1}#overlay{z-index:2}#validation-stats,#validation-metrics{padding:9px 12px;background:#091c26;border-radius:8px;color:#d9e8ee}#validation-metrics{color:#54dcb0}@media(max-width:480px){.actions.labels{grid-template-columns:1fr 1fr}.actions.labels button:last-child{grid-column:1/-1}}
+
+/* Persisted recorded labels + scrubber (does not affect video overlay canvas). */
+#timeline-controls{margin-top:16px}#timeline-controls h2{margin-bottom:12px}
+#result-timeline{display:block;width:100%;height:90px;max-width:100%;background:#0a1b24;border:1px solid #395363;border-radius:9px;cursor:crosshair;touch-action:pan-y}
+#result-timeline:focus-visible,#result-seek:focus-visible{outline:3px solid #66dab4;outline-offset:3px}
+#result-seek{width:100%;margin:8px 0 6px;accent-color:#50e9bd;min-height:30px}
+.timeline-legend{display:flex;flex-wrap:wrap;gap:12px;color:#d8e6ea;font-size:12px;margin:13px 0 10px}
+.timeline-legend span{display:flex;align-items:center;gap:5px}.legend-dot{width:12px;height:12px;display:inline-block;border-radius:3px}
+.tl-ok{background:#48dab0}.tl-warn{background:#ff7d85}.tl-unknown{background:#f5c16b}.tl-unscored{background:#425563}
+.timeline-actions{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.timeline-actions button{font-size:12px;min-height:44px;flex:1}.timeline-actions span{text-align:center;font-size:13px;min-width:135px;font-variant-numeric:tabular-nums}
+.timeline-inspect{background:#0a1b24;border:1px solid #304a57;padding:14px;margin:12px 0;border-radius:10px;white-space:pre-line;line-height:1.8;font-size:14px;font-variant-numeric:tabular-nums}
+@media(max-width:480px){.timeline-actions span{order:-1;flex-basis:100%}}
+/* Override global video/canvas overlay positioning for the independent timeline canvas. */
+#result-timeline{position:static;left:auto;top:auto;object-fit:fill;pointer-events:auto;z-index:auto}

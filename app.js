@@ -17,6 +17,7 @@ const video=$('video'),canvas=$('overlay'),ctx=canvas.getContext('2d');
 const backTracker=new BackArmTracker();
 const validation=new ValidationSession();
 let sourceMode='camera',videoFileURL=null,selectedVideoFile=null,latestPrediction=null;
+let timelineRaf=0;let timelineLastPaint=0;
 let stream=null,landmarker=null,raf=0,running=false,loading=false,lastAnalyze=0,lastVideoTime=-1,lastGood=0,numberFrames=0,frameCounter=0,fpsTime=0,lastInferenceTime=0;
 let values=[],currentSide=null,audio=null,drawPoints=null,armPoints=null;
 const gate=new AlertGate();
@@ -145,6 +146,11 @@ function loop(now){if(!running)return;
     paint();return;
   }
   const item=measureSide(landmarks,video.videoWidth,video.videoHeight);
+  if(sourceMode==='file'){
+    const mapped=!item||!item.agreement?'unknown':item.signed>=config().trigger?'warn':'ok';
+    validation.record(video.currentTime,{state:mapped,side:item?.side??'',phase:'',metric:item?.signed??null,unit:'%',label:mapped==='unknown'?'5点を検出できないか判定保留':mapped==='warn'?'腰が落ちています':'プランク判定'});
+    updateValidationUI();
+  }
   if(!item){if(now-lastGood>500){resetTracking();status('5点が検出できません。頭から足首まで横から映してください','warn');}paint();return;}
   if(currentSide!==null&&currentSide!==item.side)resetTracking();currentSide=item.side;lastGood=now;drawPoints=item.points;
   if(!item.agreement){values=[];gate.reset();$('offset').innerHTML='--<span>%</span>';status('判定保留：2つの基準線で結果が一致しません','warn');paint();return;}
@@ -167,6 +173,7 @@ async function start(){
    if(sourceMode==='file'&&!selectedVideoFile)throw new Error('動画ファイルを選択してください');
    await initAudio();await initLandmarker();
    video.pause();video.srcObject=null;video.controls=sourceMode==='file';
+   $('empty').hidden=true; // make file video visible before play() to reduce power-saving interruptions
    if(sourceMode==='camera'){
      video.removeAttribute('src');
      stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'environment',width:{ideal:640},height:{ideal:480},frameRate:{ideal:15,max:20}}});
@@ -176,11 +183,16 @@ async function start(){
      video.src=videoFileURL;video.currentTime=0;
      validation.predictions=[];updateValidationUI();
    }
-   await video.play();
+   try{await video.play();}catch(error){
+     if(sourceMode!=='file')throw error;
+     // Browsers can suspend silent video.play() to save power. User can press the visible video controls.
+     console.warn('File video autoplay was blocked. Use the visible play button.',error);
+     status('動画の自動再生が停止されました。動画上の▶ボタンで再生してください','warn');
+   }
    running=true;$('model').disabled=true;$('exercise').disabled=true;$('source-mode').disabled=true;
    numberFrames=0;frameCounter=0;fpsTime=performance.now();lastAnalyze=0;lastVideoTime=-1;lastGood=performance.now();resetTracking();
    $('frames').textContent='0';$('empty').hidden=true;$('stop').disabled=false;$('start').disabled=true;
-   status(sourceMode==='file'?'動画解析中・正解ラベルを付けると精度を計算できます':'計測中・'+EXERCISES[$('exercise').value].camera,'on');
+   status(sourceMode==='file'?(video.paused?'動画の再生ボタン（▶）を押すと解析が始まります':'動画解析中・正解ラベルを付けると精度を計算できます'):'計測中・'+EXERCISES[$('exercise').value].camera,video.paused&&sourceMode==='file'?'warn':'on');
    raf=requestAnimationFrame(loop);
  }catch(err){console.error(err);stop({message:err.name==='NotAllowedError'?'カメラを許可してください':`開始できません: ${err.message}`});}
  finally{loading=false;}
@@ -212,7 +224,7 @@ $('exercise').addEventListener('change',setExerciseUI);
 // Video remains on the user's device. A Blob URL is used only in this browser.
 function showFileControls(){
  const file=$('source-mode').value==='file';
- $('file-controls').hidden=!file;$('validation-controls').hidden=!file;
+ $('file-controls').hidden=!file;$('validation-controls').hidden=!file;$('timeline-controls').hidden=!file;
  $('empty').textContent=file?'動画を選んで「解析を開始」してください':'横から全身が映るようにスマホを固定してください';
  $('start').textContent=file?'動画解析を開始':'カメラを開始';
 }
@@ -223,20 +235,24 @@ $('video-file').addEventListener('change',event=>{
  if(videoFileURL)URL.revokeObjectURL(videoFileURL);
  selectedVideoFile=file;videoFileURL=URL.createObjectURL(file);
  validation.reset();updateValidationUI();
+ video.pause();video.srcObject=null;video.src=videoFileURL;video.controls=true;video.load();
+ $('empty').hidden=true;
  $('video-file-name').textContent=file.name;
  status('動画を読み込みました。種目・モデルを選んで「動画解析を開始」を押してください');
 });
 video.addEventListener('seeked',()=>{
- if(sourceMode==='file'&&running){resetTracking();lastVideoTime=-1;gate.reset();validation.predictions=[];updateValidationUI();status('再生位置を変更しました。解析履歴をクリアし、腕を再認識します');}
+ if(sourceMode==='file'){if(running){resetTracking();lastVideoTime=-1;gate.reset();status('再生位置を変更しました。腕の追跡を再認識します（解析履歴は保持）');}updateTimelineInspect();scheduleTimelinePaint();}
 });
 video.addEventListener('ended',()=>{
  if(sourceMode==='file'&&running){
-   stop({message:'動画の解析が終了しました。下の精度評価・CSVを確認してください'});
+   stop({message:'動画の解析が終了しました。タイムラインで各時刻の判定を確認できます'});
+   $('empty').hidden=true;video.controls=true;
    updateValidationUI();
  }
 });
 function formatPct(v){return v===null?'—':(v*100).toFixed(1)+'%';}
 function updateValidationUI(){
+ scheduleTimelinePaint();
  const st=validation.stats();
  $('validation-stats').textContent=`解析 ${st.total}フレーム / 正解ラベル ${st.labels}件 / 照合 ${st.matched}件 / 未評価 ${st.unscored}件`;
  $('validation-metrics').textContent=st.matched
@@ -247,7 +263,7 @@ for(const [id,label] of [['label-ok','ok'],['label-warn','warn'],['label-unknown
  $(id).addEventListener('click',()=>{
    if(!selectedVideoFile){status('先に動画ファイルを選択してください','warn');return;}
    const ok=validation.label(video.currentTime,label);
-   if(ok){$('label-feedback').textContent=`${video.currentTime.toFixed(2)}秒に「${label}」を登録しました`;updateValidationUI();}
+   if(ok){scheduleTimelinePaint();$('label-feedback').textContent=`${video.currentTime.toFixed(2)}秒に「${label}」を登録しました`;updateValidationUI();}
  });
 }
 $('labels-file').addEventListener('change',async e=>{
@@ -262,5 +278,79 @@ function downloadLocal(name,content){
 $('export-results').addEventListener('click',()=>downloadLocal('plank_coach_predictions.csv',validation.predictionsCSV()));
 $('export-labels').addEventListener('click',()=>downloadLocal('plank_coach_labels.csv',validation.labelsCSV()));
 $('clear-labels').addEventListener('click',()=>{validation.labels=[];$('label-feedback').textContent='正解ラベルを消去しました';updateValidationUI();});
-window.addEventListener('pagehide',()=>{if(videoFileURL)URL.revokeObjectURL(videoFileURL);});
-showFileControls();updateValidationUI();
+window.addEventListener('pagehide',()=>{if(videoFileURL)URL.revokeObjectURL(videoFileURL);cancelAnimationFrame(timelineRaf);});
+
+// --- Review already-analyzed frames without rerunning MediaPipe. ---
+const timelineCanvas=$('result-timeline'),timelineCtx=timelineCanvas.getContext('2d');
+const timelineSeek=$('result-seek');
+const LABEL_NAMES={ok:'正常',warn:'逸脱',waiting:'動作待機',unknown:'判定不能'};
+const COLOR={ok:'#48dab0',warn:'#ff7d85',waiting:'#f5c16b',unknown:'#f5c16b'};
+const fmt=t=>{t=Number.isFinite(t)?Math.max(0,t):0;const m=Math.floor(t/60);return `${String(m).padStart(2,'0')}:${(t%60).toFixed(2).padStart(5,'0')}`;};
+function duration(){return Number.isFinite(video.duration)&&video.duration>0?video.duration:0;}
+function scheduleTimelinePaint(){
+ if(timelineRaf)return;
+ timelineRaf=requestAnimationFrame(()=>{timelineRaf=0;drawTimeline();updateTimelineInspect();});
+}
+function updateTimelineInspect(){
+ const t=Number.isFinite(video.currentTime)?video.currentTime:0,d=duration();
+ timelineSeek.value=String(d?Math.round(Math.min(1,t/d)*1000):0);
+ $('timeline-clock').textContent=`${fmt(t)} / ${fmt(d)}`;
+ const pred=validation.nearestPrediction(t,.35),truth=validation.nearestLabel(t,.35);
+ const predText=pred?`${LABEL_NAMES[pred.state]??pred.state}（解析 ${fmt(pred.timeS)}）`:'未解析（この時刻付近に解析結果がありません）';
+ const side=pred?.side==='left'?'左腕':pred?.side==='right'?'右腕':pred?.side||'—';
+ const metric=Number.isFinite(pred?.metric)?`${pred.metric.toFixed(1)}${pred.unit||''}`:'—';
+ const groundTruth=truth?`${LABEL_NAMES[truth.label]||truth.label}（登録 ${fmt(truth.timeS)}）`:'未登録';
+ const comparison=pred&&truth&&['ok','warn'].includes(pred.state)&&['ok','warn'].includes(truth.label)?(pred.state===truth.label?'一致':'不一致'):'比較対象なし';
+ $('timeline-inspect').textContent=`選択時刻：${fmt(t)}\n推定ラベル：${predText}\n正解ラベル：${groundTruth}\n照合：${comparison}\n評価対象：${side}　動作：${pred?.phase||'—'}\n指標：${metric}\n判定理由：${pred?.description||'—'}`;
+}
+function drawTimeline(){
+ const d=duration(),r=timelineCanvas.getBoundingClientRect();
+ if(!r.width)return;
+ const px=Math.min(window.devicePixelRatio||1,2),w=Math.max(1,Math.floor(r.width*px)),h=Math.floor(90*px);
+ if(timelineCanvas.width!==w||timelineCanvas.height!==h){timelineCanvas.width=w;timelineCanvas.height=h;}
+ const c=timelineCtx;c.clearRect(0,0,w,h);c.fillStyle='#223540';c.fillRect(0,0,w,h);
+ const top=22*px,bottom=61*px;
+ c.fillStyle='#425563';c.fillRect(0,top,w,bottom-top);
+ if(d){
+  const sorted=[...validation.predictions].sort((a,b)=>a.timeS-b.timeS);
+  for(let i=0;i<sorted.length;i++){
+   const p=sorted[i],prev=sorted[i-1],next=sorted[i+1];
+   // Render only the measured time window; gaps stay gray, not fabricated labels.
+   const lo=Math.max(0,p.timeS-Math.min(.12,prev?(p.timeS-prev.timeS)/2:.06));
+   const hi=Math.min(d,p.timeS+Math.min(.12,next?(next.timeS-p.timeS)/2:.06));
+   c.fillStyle=COLOR[p.state]||COLOR.unknown;
+   c.fillRect(lo/d*w,top,Math.max(1,(hi-lo)/d*w),bottom-top);
+  }
+  for(const p of validation.labels){
+   const x=Math.min(w-1,p.timeS/d*w);c.fillStyle=COLOR[p.label]||COLOR.unknown;c.fillRect(x,67*px,Math.max(2,2*px),9*px);
+  }
+  const cursor=Math.min(w-1,Math.max(0,video.currentTime/d*w));
+  c.strokeStyle='#ffffff';c.lineWidth=2*px;c.beginPath();c.moveTo(cursor,12*px);c.lineTo(cursor,80*px);c.stroke();
+ }
+ c.fillStyle='#c7dce6';c.font=`${11*px}px sans-serif`;c.textAlign='left';c.fillText('0:00',6*px,14*px);
+ c.textAlign='right';c.fillText(fmt(d),w-6*px,14*px);
+ c.textAlign='left';c.fillStyle='#88a7b6';c.fillText('推定ラベル',6*px,87*px);
+ c.textAlign='right';c.fillText('正解ラベル（下段の短い線）',w-6*px,87*px);
+}
+function seekTo(t){
+ const d=duration();if(!d)return;
+ const target=Math.max(0,Math.min(d,t));
+ try{video.currentTime=target;}catch(err){console.warn('Cannot seek video',err);}
+ updateTimelineInspect();scheduleTimelinePaint();
+}
+timelineSeek.addEventListener('input',()=>seekTo(duration()*Number(timelineSeek.value)/1000));
+timelineCanvas.addEventListener('click',e=>{const rect=timelineCanvas.getBoundingClientRect();seekTo(duration()*(e.clientX-rect.left)/rect.width);});
+timelineCanvas.addEventListener('keydown',e=>{
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();seekTo(video.currentTime+(e.key==='ArrowRight'?.1:-.1));}
+});
+$('previous-result').addEventListener('click',()=>{
+ const sorted=[...validation.predictions].sort((a,b)=>a.timeS-b.timeS);
+ const p=[...sorted].reverse().find(x=>x.timeS<video.currentTime-.02);if(p)seekTo(p.timeS);
+});
+$('next-result').addEventListener('click',()=>{
+ const p=[...validation.predictions].sort((a,b)=>a.timeS-b.timeS).find(x=>x.timeS>video.currentTime+.02);if(p)seekTo(p.timeS);
+});
+video.addEventListener('timeupdate',scheduleTimelinePaint);
+video.addEventListener('loadedmetadata',scheduleTimelinePaint);
+window.addEventListener('resize',scheduleTimelinePaint);
+showFileControls();updateValidationUI();scheduleTimelinePaint();

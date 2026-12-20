@@ -3,8 +3,11 @@ export class ValidationSession {
  constructor(){this.reset();}
  reset(){this.predictions=[];this.labels=[];}
  record(timeS,entry){
-  if(!Number.isFinite(timeS)||timeS<0||this.predictions.length>=30000)return;
-  this.predictions.push({timeS:Number(timeS.toFixed(3)),state:entry.state,side:entry.side??'',phase:entry.phase??'',metric:Number.isFinite(entry.metric)?entry.metric:null});
+  if(!Number.isFinite(timeS)||timeS<0)return;
+  const row={timeS:Number(timeS.toFixed(3)),state:entry.state,side:entry.side??'',phase:entry.phase??'',metric:Number.isFinite(entry.metric)?entry.metric:null,description:entry.label??'',unit:entry.unit??''};
+  const idx=this.predictions.findIndex(p=>Math.abs(p.timeS-row.timeS)<.025);
+  if(idx>=0)this.predictions[idx]=row;
+  else if(this.predictions.length<30000)this.predictions.push(row);
  }
  label(timeS,label){
   if(!Number.isFinite(timeS)||timeS<0||!['ok','warn','unknown'].includes(label))return false;
@@ -52,6 +55,11 @@ export class ValidationSession {
   s.recall=s.tp+s.fn?s.tp/(s.tp+s.fn):null;
   s.coverage=s.labels-s.unknownTruth?(s.matched/(s.labels-s.unknownTruth)):null;
   return s;
+ }
+ nearestLabel(t,maxDiff=.35){
+  let best=null,bestDiff=maxDiff+Number.EPSILON;
+  for(const row of this.labels){const d=Math.abs(row.timeS-t);if(d<bestDiff){bestDiff=d;best=row;}}
+  return best;
  }
  predictionsCSV(){
   const lines=['time_s,prediction,active_side,phase,torso_downward_percent'];

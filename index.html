@@ -23,7 +23,7 @@
   <input id="video-file" type="file" accept="video/*,.mp4,.webm,.mov,.m4v" />
   <p class="hint" id="video-file-name">まだ選択されていません。動画はサーバーへ送信しません。</p>
   <label class="check"><input id="file-audio" type="checkbox"> 動画解析中も警告音を鳴らす</label>
-  <p class="hint">解析中は動画の再生・一時停止・シークができます。シークすると追跡状態を初期化します。</p>
+  <p class="hint">解析中は動画の再生・一時停止・シークができます。シークすると追跡状態を初期化しますが、解析済みの結果は保持します。</p>
  </div>
  <h2>計測設定</h2>
  <div class="setting"><label for="exercise">トレーニング種目 <strong>停止中に変更</strong></label>
@@ -43,6 +43,16 @@
  <div class="setting"><label for="hold">警告までの継続時間 <strong id="hold-value">0.4秒</strong></label><input id="hold" type="range" min="0.2" max="1.5" step="0.1" value="0.4"></div>
  <p class="hint" id="exercise-notes">頭・肩・腰・膝・足首を確認します。撮影角度と関節の見え方に影響されます。閾値は検証用で医学的基準ではありません。</p>
 </section>
+<section class="settings card" id="timeline-controls" hidden>
+ <h2>解析タイムライン・フレームラベル</h2>
+ <p class="hint">解析済みの時刻を色で表示します。バーをタップ／スライダーを動かすと、その時刻の動画と保存された判定を確認できます。<strong>未解析区間にはラベルを推測して表示しません。</strong></p>
+ <div class="timeline-legend"><span><i class="legend-dot tl-ok"></i>正常</span><span><i class="legend-dot tl-warn"></i>逸脱</span><span><i class="legend-dot tl-unknown"></i>判定不能／待機</span><span><i class="legend-dot tl-unscored"></i>未解析</span></div>
+ <canvas id="result-timeline" height="90" tabindex="0" role="img" aria-label="解析結果のタイムライン。クリックで時刻を選択"></canvas>
+ <input id="result-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="動画の時刻を移動">
+ <div class="timeline-actions"><button type="button" id="previous-result" class="secondary">◀ 前の解析点</button><span id="timeline-clock">00:00.00 / 00:00.00</span><button type="button" id="next-result" class="secondary">次の解析点 ▶</button></div>
+ <div id="timeline-inspect" class="timeline-inspect" aria-live="polite">動画の解析結果がここに表示されます。</div>
+ <p class="hint">色はMediaPipeと判定ルールによる<strong>推定ラベル</strong>です。「正解ラベル」は別途手動登録またはCSVで読み込む必要があります。解析間隔は設定fpsに依存し、動画の全原フレームを解析するものではありません。シーク後の追跡状態は再認識されますが、保存済みの判定履歴は保持されます。</p>
+</section>
 <section class="settings card" id="validation-controls" hidden><h2>動画の正解ラベル・精度評価</h2>
  <p class="hint">「正常＝ok」「逸脱＝warn」「判定不能＝unknown」。動画を一時停止し、現在時刻の正解を登録できます。カメラ推定の評価値と最も近い時刻（±0.35秒以内）で照合します。</p>
  <div class="actions labels"><button id="label-ok" type="button" class="secondary">正常（ok）</button><button id="label-warn" type="button" class="secondary">逸脱（warn）</button><button id="label-unknown" type="button" class="secondary">判定不能</button></div>
@@ -52,7 +62,7 @@
  <p id="validation-stats" class="hint" aria-live="polite"></p>
  <p id="validation-metrics" class="hint" aria-live="polite"></p>
  <div class="actions labels"><button type="button" id="export-results" class="secondary">解析結果CSV保存</button><button type="button" id="export-labels" class="secondary">正解CSV保存</button><button type="button" id="clear-labels" class="secondary">正解ラベル消去</button></div>
- <p class="hint">注意：正解ラベルなしでは正解率を計算できません。サンプリング数や区間の偏りにより数値が変わります。動画をシークした場合は再評価が必要です。</p>
+ <p class="hint">注意：正解ラベルなしでは正解率を計算できません。サンプリング数や区間の偏りにより数値が変わります。シーク直後は腕の再認識が必要です。解析結果は保存されますが、再解析によって同じ時刻の結果が更新される場合があります。</p>
  </section>
  <section class="privacy card"><h2>カメラとデータの扱い</h2><p>カメラと読み込んだ動画はこの端末のブラウザ内で処理します。外部サーバーへの動画送信・自動録画は行いません。任意操作で解析結果と正解ラベルのCSVを端末に保存できます。初回はMediaPipeのモデルとプログラムをCDNから取得するためインターネット接続が必要です。</p><p>このMVPは研究用試作です。書籍の画像・説明文は転載していません。バックアームスイングは簡易的な腕追跡を追加しました。他種目の動作フェーズ・回数・床面検出は未実装です。画面の水平・垂直を床の基準として扱うため、スマートフォンを水平に固定してください。関節角度などの仮条件は医学的基準ではありません。痛みがある場合は運動を中止し、治療・リハビリでは専門職の指示に従ってください。</p></section>
 <footer>Plank Coach · Research MVP</footer>
