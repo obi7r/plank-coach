@@ -15,13 +15,23 @@
  <div class="metric card"><div class="metric-label">解析回数</div><div class="metric-value" id="frames">0</div><div class="small">実際に姿勢推定したフレーム</div></div>
 </section>
 <div class="actions"><button id="start" class="primary">カメラを開始</button><button id="stop" class="secondary" disabled>停止</button><button id="test-sound" class="secondary">警告音テスト</button></div>
-<section class="settings card"><h2>計測設定</h2>
+<section class="settings card"><h2>入力方法</h2>
+ <div class="setting"><label for="source-mode">映像ソース <strong>停止中に変更</strong></label>
+ <select id="source-mode"><option value="camera" selected>リアルタイムカメラ</option><option value="file">保存済み動画を読み込む（端末内処理）</option></select></div>
+ <div id="file-controls" hidden>
+  <label for="video-file">動画を選択（MP4 / WebM など）</label>
+  <input id="video-file" type="file" accept="video/*,.mp4,.webm,.mov,.m4v" />
+  <p class="hint" id="video-file-name">まだ選択されていません。動画はサーバーへ送信しません。</p>
+  <label class="check"><input id="file-audio" type="checkbox"> 動画解析中も警告音を鳴らす</label>
+  <p class="hint">解析中は動画の再生・一時停止・シークができます。シークすると追跡状態を初期化します。</p>
+ </div>
+ <h2>計測設定</h2>
  <div class="setting"><label for="exercise">トレーニング種目 <strong>停止中に変更</strong></label>
  <select id="exercise">
 <option value="plank" selected>プランク（既存）</option>
-<option value="backarm">バックアームスイング｜腕と耳の高さ</option>
+<option value="backarm">バックアームスイング｜体幹ラインと腕の伸び</option>
 <option value="bridge">バックブリッジ｜肩・腰・膝の一直線性</option>
-<option value="doubleKnee">ダブルニートゥーチェスト｜すねの水平</option>
+<option value="doubleKnee">ダブルニートゥーチェスト｜上腕垂直・すね水平</option>
 <option value="thighCrunch">もも上げクランチ｜太もも垂直・すね水平</option>
 </select>
  <p class="hint" id="exercise-guide">プランク：真横から頭〜足首を映してください。</p></div>
@@ -33,6 +43,17 @@
  <div class="setting"><label for="hold">警告までの継続時間 <strong id="hold-value">0.4秒</strong></label><input id="hold" type="range" min="0.2" max="1.5" step="0.1" value="0.4"></div>
  <p class="hint" id="exercise-notes">頭・肩・腰・膝・足首を確認します。撮影角度と関節の見え方に影響されます。閾値は検証用で医学的基準ではありません。</p>
 </section>
-<section class="privacy card"><h2>カメラとデータの扱い</h2><p>カメラ映像と推定した姿勢座標は、この端末のブラウザ内で処理します。動画の録画・サーバー送信・保存機能はありません。初回はMediaPipeのモデルとプログラムをCDNから取得するためインターネット接続が必要です。</p><p>このMVPは研究用試作です。書籍の画像・説明文は転載していません。各種目の動作フェーズ・回数・床面検出は未実装です。画面の水平・垂直を床の基準として扱うため、スマートフォンを水平に固定してください。関節角度などの仮条件は医学的基準ではありません。痛みがある場合は運動を中止し、治療・リハビリでは専門職の指示に従ってください。</p></section>
+<section class="settings card" id="validation-controls" hidden><h2>動画の正解ラベル・精度評価</h2>
+ <p class="hint">「正常＝ok」「逸脱＝warn」「判定不能＝unknown」。動画を一時停止し、現在時刻の正解を登録できます。カメラ推定の評価値と最も近い時刻（±0.35秒以内）で照合します。</p>
+ <div class="actions labels"><button id="label-ok" type="button" class="secondary">正常（ok）</button><button id="label-warn" type="button" class="secondary">逸脱（warn）</button><button id="label-unknown" type="button" class="secondary">判定不能</button></div>
+ <p class="hint" id="label-feedback" aria-live="polite">正解ラベルを付けるか、CSVを読み込んでください。</p>
+ <label for="labels-file">既存の正解ラベルCSVを読み込む（time_s,label）</label>
+ <input id="labels-file" type="file" accept=".csv,text/csv">
+ <p id="validation-stats" class="hint" aria-live="polite"></p>
+ <p id="validation-metrics" class="hint" aria-live="polite"></p>
+ <div class="actions labels"><button type="button" id="export-results" class="secondary">解析結果CSV保存</button><button type="button" id="export-labels" class="secondary">正解CSV保存</button><button type="button" id="clear-labels" class="secondary">正解ラベル消去</button></div>
+ <p class="hint">注意：正解ラベルなしでは正解率を計算できません。サンプリング数や区間の偏りにより数値が変わります。動画をシークした場合は再評価が必要です。</p>
+ </section>
+ <section class="privacy card"><h2>カメラとデータの扱い</h2><p>カメラと読み込んだ動画はこの端末のブラウザ内で処理します。外部サーバーへの動画送信・自動録画は行いません。任意操作で解析結果と正解ラベルのCSVを端末に保存できます。初回はMediaPipeのモデルとプログラムをCDNから取得するためインターネット接続が必要です。</p><p>このMVPは研究用試作です。書籍の画像・説明文は転載していません。バックアームスイングは簡易的な腕追跡を追加しました。他種目の動作フェーズ・回数・床面検出は未実装です。画面の水平・垂直を床の基準として扱うため、スマートフォンを水平に固定してください。関節角度などの仮条件は医学的基準ではありません。痛みがある場合は運動を中止し、治療・リハビリでは専門職の指示に従ってください。</p></section>
 <footer>Plank Coach · Research MVP</footer>
 </main><script type="module" src="./app.js"></script></body></html>

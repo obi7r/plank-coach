@@ -22,9 +22,15 @@ function bridge(hipY){const a=make();put(a,11,.20,.50);put(a,23,.45,hipY);put(a,
 test('bridge shoulder hip knee collinear',()=>assert.equal(run('bridge',bridge(.50)).state,'ok'));
 test('bridge noncollinear is flagged',()=>assert.equal(run('bridge',bridge(.34)).state,'warn'));
 function leg(hip,knee,heel){const a=make();put(a,23,...hip);put(a,25,...knee);put(a,29,...heel);return a;}
-test('double knee-to-chest checks knee to HEEL horizontal',()=>{
- assert.equal(run('doubleKnee',leg([.3,.3],[.5,.4],[.7,.4])).state,'ok');
- assert.equal(run('doubleKnee',leg([.3,.3],[.5,.4],[.7,.55])).state,'warn');
+function kneeChest({shoulder=[.32,.30],elbow=[.32,.65],knee=[.52,.40],heel=[.72,.40]}={}){
+ const a=make();put(a,11,...shoulder);put(a,13,...elbow);put(a,25,...knee);put(a,29,...heel);return a;
+}
+test('double knee-to-chest requires BOTH vertical elbow-shoulder and horizontal knee-heel',()=>{
+ const r=run('doubleKnee',kneeChest());assert.equal(r.state,'ok');assert.equal(r.components.length,1);
+ assert.equal(run('doubleKnee',kneeChest({elbow:[.43,.65]})).state,'warn');
+ assert.equal(run('doubleKnee',kneeChest({heel:[.72,.55]})).state,'warn');
+ const both=run('doubleKnee',kneeChest({elbow:[.43,.65],heel:[.72,.55]}));
+ assert.equal(both.state,'warn');assert.match(both.label,/垂直/);assert.match(both.label,/水平/);
 });
 test('missing heel must not use ankle as substitute',()=>{const a=make();put(a,25,.5,.4);put(a,27,.7,.4);assert.equal(run('doubleKnee',a).state,'unknown');});
 test('thigh crunch: hip->knee vertical and knee->heel horizontal',()=>{
@@ -32,10 +38,16 @@ test('thigh crunch: hip->knee vertical and knee->heel horizontal',()=>{
  assert.equal(run('thighCrunch',leg([.3,.7],[.50,.35],[.73,.35])).state,'warn');
  assert.equal(run('thighCrunch',leg([.3,.7],[.3,.35],[.53,.5])).state,'warn');
 });
-test('both visible shins should pass to be OK',()=>{
- const a=leg([.3,.7],[.3,.35],[.53,.35]);
- put(a,24,.7,.7);put(a,26,.7,.35);put(a,30,.9,.50);
+test('both visible side groups must pass',()=>{
+ const a=kneeChest();
+ put(a,12,.65,.30);put(a,14,.65,.65);put(a,26,.70,.40);put(a,30,.9,.55);
  assert.equal(run('doubleKnee',a).state,'warn');
+});
+test('missing elbow or shoulder produces unknown rather than false pass',()=>{
+ const a=kneeChest();a[13].visibility=.1;assert.equal(run('doubleKnee',a).state,'unknown');
+});
+test('visible single side is provisionally evaluated',()=>{
+ assert.equal(run('doubleKnee',kneeChest()).components.length,1);
 });
 function supportedArm(a,{side='right',earY=.21,shoulderY=.36,elbowY=.54,wristY=.69}={}){
  const ids=side==='right'?[8,12,14,16]:[7,11,13,15];

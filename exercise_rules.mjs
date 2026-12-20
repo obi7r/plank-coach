@@ -3,7 +3,7 @@ export const EXERCISES = Object.freeze({
   plank: {name:'プランク（従来版）',camera:'頭から足首まで真横から撮影'},
   backarm: {name:'バックアームスイング',camera:'片手を床について、上げた腕の肘・手首と前腕全体を耳ラインで評価（支持腕は除外）'},
   bridge: {name:'バックブリッジ',camera:'真横から肩・腰・膝を映す。3点の一直線性を評価'},
-  doubleKnee: {name:'ダブルニートゥーチェスト',camera:'真横から膝とかかとを映す。すね（膝→かかと）の水平性を評価'},
+  doubleKnee: {name:'ダブルニートゥーチェスト',camera:'真横から肩・肘・膝・かかとを映す。肘→肩の垂直性と膝→かかとの水平性を評価'},
   thighCrunch: {name:'もも上げクランチ',camera:'真横から腰・膝・かかとを映す。太ももは垂直、すねは水平か評価'}
 });
 const IDS = {
@@ -91,15 +91,29 @@ function bridge(lm,w,h){
   {side:selected.side,guides:[{kind:'bridge',points:selected.p}]});
 }
 function shins(lm,w,h){
- const sides=candidates(lm,w,h,['knee','heel']);
- if(!sides.length)return unknown('膝・かかとが検出できません（足首ではなくかかとを使用）');
- const vals=sides.map(s=>({...s,dev:deviationFromHorizontal(s.p.knee,s.p.heel),length:hypot(s.p.knee,s.p.heel)}))
-  .filter(s=>s.length>h*0.035);
- if(!vals.length)return unknown('膝とかかとの位置が近すぎます');
- const worst=vals.sort((a,b)=>b.dev-a.dev)[0];
- const ok=vals.every(s=>s.dev<=12);
- return result(ok?'ok':'warn',ok?'膝→かかとはほぼ水平':'膝→かかとが水平から傾いています',`水平からの最大ずれ ${worst.dev.toFixed(1)}° / 仮基準 ±12° / 評価 ${vals.length}脚`,worst.dev,
-  {side:worst.side,guides:vals.map(v=>({kind:'shin',points:v.p}))});
+ // Evaluate elbow-to-shoulder verticality AND knee-to-heel horizontality
+ // on each visible, same-side set of four landmarks. This is only a 2D
+ // camera-level rule, not automatic floor-plane measurement.
+ const sides=candidates(lm,w,h,['shoulder','elbow','knee','heel']);
+ if(!sides.length)return unknown('肩・肘・膝・かかとの4点が検出できません');
+ const vals=sides.map(s=>({...s,
+  armDev:deviationFromVertical(s.p.elbow,s.p.shoulder),
+  shinDev:deviationFromHorizontal(s.p.knee,s.p.heel),
+  armLength:hypot(s.p.elbow,s.p.shoulder),
+  shinLength:hypot(s.p.knee,s.p.heel)
+ })).filter(s=>s.armLength>h*.035 && s.shinLength>h*.035);
+ if(!vals.length)return unknown('肩と肘、または膝とかかとの距離が短すぎます');
+ const tolerance=12;
+ const badArm=vals.some(v=>v.armDev>tolerance);
+ const badShin=vals.some(v=>v.shinDev>tolerance);
+ const reasons=[];
+ if(badArm)reasons.push('肘→肩が垂直から傾いています');
+ if(badShin)reasons.push('膝→かかとが水平から傾いています');
+ const worst=vals.slice().sort((a,b)=>Math.max(b.armDev,b.shinDev)-Math.max(a.armDev,a.shinDev))[0];
+ return result(reasons.length?'warn':'ok',reasons.length?reasons.join('／'):'肘→肩は垂直・膝→かかとは水平の条件内',
+  `腕の垂直ずれ 最大${Math.max(...vals.map(v=>v.armDev)).toFixed(1)}° / すねの水平ずれ 最大${Math.max(...vals.map(v=>v.shinDev)).toFixed(1)}° / 仮基準 各±${tolerance}° / 評価 ${vals.length}側`,
+  Math.max(...vals.flatMap(v=>[v.armDev,v.shinDev])),
+  {side:worst.side,guides:vals.map(v=>({kind:'doubleKnee',points:v.p,armBad:v.armDev>tolerance,shinBad:v.shinDev>tolerance})),components:vals});
 }
 function thigh(lm,w,h){
  const sides=candidates(lm,w,h,['hip','knee','heel']);
